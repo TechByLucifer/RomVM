@@ -46,6 +46,35 @@ jobs:
               implementation("org.brotli:dec:0.1.2")
           }
           EOF
+      - name: Add icon
+        run: |
+          res=app/src/main/res
+          mkdir -p $res/drawable $res/mipmap-anydpi-v26
+          cat > $res/drawable/ic_bg.xml <<'EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <solid android:color="#101A33" />
+          </shape>
+          EOF
+          cat > $res/drawable/ic_fg.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:strokeColor="#EEF2FF" android:strokeWidth="4"
+                  android:pathData="M45,28H63A7,7 0,0 1,70 35V73A7,7 0,0 1,63 80H45A7,7 0,0 1,38 73V35A7,7 0,0 1,45 28Z" />
+              <path android:strokeColor="#EEF2FF" android:strokeWidth="3"
+                  android:strokeLineCap="round" android:pathData="M50,35H58" />
+              <path android:fillColor="#FFB84D"
+                  android:pathData="M49,42H59A4,4 0,0 1,63 46V66A4,4 0,0 1,59 70H49A4,4 0,0 1,45 66V46A4,4 0,0 1,49 42Z" />
+              <path android:fillColor="#101A33" android:pathData="M51,50L59,56L51,62Z" />
+          </vector>
+          EOF
+          cat > $res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_bg" />
+              <foreground android:drawable="@drawable/ic_fg" />
+          </adaptive-icon>
+          EOF
+          sed -i 's|<application |<application android:icon="@mipmap/ic_launcher" |' app/src/main/AndroidManifest.xml
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
