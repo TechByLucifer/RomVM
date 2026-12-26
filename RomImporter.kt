@@ -2,8 +2,10 @@ package com.example.romvm
 
 import android.content.Context
 import android.net.Uri
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.brotli.dec.BrotliInputStream
 import org.tukaani.xz.XZInputStream
+import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.File
@@ -36,6 +38,7 @@ class RomImporter(private val context: Context, private val progress: (String) -
                 file = save(GZIPInputStream(file.inputStream()), File(work, "ungz"))
             }
             if (magic(file, 0, 4) == "504b0304") file = fromZip(file, work)
+            if (magic(file, 0, 4) == "43724155") file = fromPayload(file, File(work, "system.img"))
             if (magic(file, 0, 4) == "3aff26ed") file = unsparse(file, File(work, "raw"))
 
             val type = when {
@@ -71,6 +74,7 @@ class RomImporter(private val context: Context, private val progress: (String) -
         val img = zip.entries().asSequence().firstOrNull { it.name.substringAfterLast('/') == "system.img" }
         val data = zip.getEntry("system.new.dat.br")
         val list = zip.getEntry("system.transfer.list")
+        val payload = zip.getEntry("payload.bin")
         val out = File(work, "system.img")
         when {
             img != null -> save(zip.getInputStream(img), out)
@@ -79,10 +83,100 @@ class RomImporter(private val context: Context, private val progress: (String) -
                 zip.getInputStream(list).bufferedReader().readLines(),
                 out
             )
-            zip.getEntry("payload.bin") != null -> error("payload.bin ROMs aren't supported yet")
+            payload != null -> save(zip.getInputStream(payload), File(work, "payload.bin"))
             else -> error("No system image in this zip")
         }
     }
+
+    /** Extracts the system partition from a full A/B update. */
+    private fun fromPayload(payload: File, out: File): File {
+        progress("Reading payload.bin…")
+        RandomAccessFile(payload, "r").use { source ->
+            source.seek(4)
+            if (source.readLong() != 2L) error("Unsupported payload.bin version")
+            val manifestSize = source.readLong()
+            val signatureSize = source.readInt()
+            val manifest = ByteArray(manifestSize.toInt())
+            source.readFully(manifest)
+            val dataStart = 24 + manifestSize + signatureSize
+
+            val root = fields(manifest)
+            val blockSize = root.number(3).takeIf { it > 0 } ?: 4096L
+            val system = root.messages(13).firstOrNull {
+                (it[1]?.firstOrNull() as? ByteArray)?.let { bytes -> String(bytes) } == "system"
+            } ?: error("No system partition in payload.bin")
+            val operations = system.messages(8)
+
+            RandomAccessFile(out, "rw").use { target ->
+                var end = 0L
+                operations.forEachIndexed { index, op ->
+                    if (index % 20 == 0) progress("Extracting system: ${index * 100 / operations.size}%")
+                    fun blob(): InputStream {
+                        source.seek(dataStart + op.number(2))
+                        val bytes = ByteArray(op.number(3).toInt())
+                        source.readFully(bytes)
+                        return ByteArrayInputStream(bytes)
+                    }
+                    val input: InputStream? = when (op.number(1).toInt()) {
+                        0 -> blob()
+                        1 -> BZip2CompressorInputStream(blob())
+                        8 -> XZInputStream(blob())
+                        6, 7 -> null // zeros: left as a gap in the file
+                        4, 5, 9, 10, 11, 12, 13 -> error("This is an incremental update, not a full ROM")
+                        else -> error("This payload.bin uses unsupported compression")
+                    }
+                    for (extent in op.messages(6)) {
+                        val start = extent.number(1) * blockSize
+                        val length = extent.number(2) * blockSize
+                        end = maxOf(end, start + length)
+                        if (input != null) {
+                            target.seek(start)
+                            copy(input, target, length)
+                        }
+                    }
+                    input?.close()
+                }
+                target.setLength(end)
+            }
+        }
+        return out
+    }
+
+    /** Minimal protobuf reader: numbers become Long, nested data becomes ByteArray. */
+    private fun fields(data: ByteArray): Map<Int, List<Any>> {
+        val result = HashMap<Int, MutableList<Any>>()
+        var i = 0
+        fun varint(): Long {
+            var value = 0L
+            var shift = 0
+            while (true) {
+                val b = data[i++].toInt()
+                value = value or ((b and 0x7f).toLong() shl shift)
+                if (b and 0x80 == 0) return value
+                shift += 7
+            }
+        }
+        while (i < data.size) {
+            val key = varint()
+            val value: Any = when ((key and 7).toInt()) {
+                0 -> varint()
+                2 -> {
+                    val size = varint().toInt()
+                    val part = data.copyOfRange(i, i + size)
+                    i += size
+                    part
+                }
+                else -> error("Damaged payload.bin")
+            }
+            result.getOrPut((key ushr 3).toInt()) { mutableListOf() }.add(value)
+        }
+        return result
+    }
+
+    private fun Map<Int, List<Any>>.number(field: Int): Long = this[field]?.firstOrNull() as? Long ?: 0L
+
+    private fun Map<Int, List<Any>>.messages(field: Int): List<Map<Int, List<Any>>> =
+        this[field].orEmpty().map { fields(it as ByteArray) }
 
     private fun fromNewDat(data: InputStream, lines: List<String>, out: File): File {
         data.use { input ->
