@@ -47,12 +47,13 @@ jobs:
               implementation("org.apache.commons:commons-compress:1.27.1")
           }
           EOF
-      - name: Add icon and colors
+      - name: Add logo and colors
         run: |
           res=app/src/main/res
+          main=app/src/main/java/com/example/romvm/MainActivity.kt
           mkdir -p $res/drawable $res/drawable-nodpi $res/mipmap-anydpi-v26
           art=$(ls *.png *.PNG *.jpg *.JPG *.jpeg *.webp 2>/dev/null | head -n1)
-          if [ -z "$art" ]; then echo "Upload the icon image first"; exit 1; fi
+          if [ -z "$art" ]; then echo "Upload the logo first"; exit 1; fi
           ext=$(echo "${art##*.}" | tr A-Z a-z)
           if [ "$ext" = jpeg ]; then ext=jpg; fi
           cp "$art" "$res/drawable-nodpi/art.$ext"
@@ -73,7 +74,8 @@ jobs:
           EOF
           sed -i 's|<application |<application android:icon="@mipmap/ic_launcher" |' app/src/main/AndroidManifest.xml
           sed -i 's/DeviceDefault.DayNight/DeviceDefault.NoActionBar/' app/src/main/AndroidManifest.xml
-          sed -i 's/#101A33/#0B0A10/; s/#1D2A4D/#1B1926/; s/#3A4A78/#3B3554/; s/#FFB84D/#B57BFF/' app/src/main/java/com/example/romvm/MainActivity.kt
+          sed -i 's/#101A33/#000000/; s/#1D2A4D/#1B1926/; s/#3A4A78/#3B3554/; s/#FFB84D/#B57BFF/' $main
+          sed -i '/page.setPadding/a page.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.art) }, LinearLayout.LayoutParams(dp(128), dp(128)))' $main
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
