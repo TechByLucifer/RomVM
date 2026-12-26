@@ -72,7 +72,8 @@ jobs:
           EOF
           sed -i 's|<application |<application android:icon="@mipmap/ic_launcher" |' app/src/main/AndroidManifest.xml
           sed -i 's/#101A33/#0B0A10/; s/#1D2A4D/#1B1926/; s/#3A4A78/#3B3554/; s/#FFB84D/#B57BFF/' app/src/main/java/com/example/romvm/MainActivity.kt
-      - run: gradle assembleDebug
+      echo 'dependencies { implementation("org.apache.commons:commons-compress:1.27.1") }' >> app/build.gradle.kts; sed -i 's/DeviceDefault.DayNight/DeviceDefault.NoActionBar/' app/src/main/AndroidManifest.xml
+- run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: apk
